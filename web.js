@@ -149,6 +149,8 @@ function inForm(e) { const t = e.target; return t && (t.tagName === 'TEXTAREA' |
 window.addEventListener('keydown', e => {
   if (inForm(e) || $('dPaste').open) return;
   audio.resume();
+  // Ctrl+F11 = CNT+RST (teplý reset, paměť zůstane) — klávesnice Maťa je na počítači skrytá
+  if (e.key === 'F11' && e.ctrlKey) { e.preventDefault(); m.reset(false); applyKeys(); msg('CNT+RST — teplý reset'); return; }
   if (e.key === 'F11') { e.preventDefault(); coldStart(); return; }
   if (e.key === 'F12') { e.preventDefault(); setTurbo(!turbo); return; }
   if (e.key === 'Backspace') {
@@ -287,7 +289,7 @@ const img = ctx.createImageData(288, 256);
 const px = new Uint32Array(img.data.buffer);
 // Barva stínítka (jako ostatní webulátory): bílá / zelený fosfor / jantar; druhá hodnota = poloviční jas.
 const PHOS = { white: [0xFFFFFF, 0x888888], green: [0x33FF66, 0x1A8A3C], amber: [0xFFB000, 0x8A5A00] };
-const PHOS_LABEL = { white: 'Bílá', green: 'Zelený fosfor', amber: 'Jantar' };
+const PHOS_LABEL = { white: 'Bílá', green: 'Zelená', amber: 'Jantar' };
 const PHOS_CSS = { white: '#ffffff', green: '#33ff66', amber: '#ffb000' };
 let phos = PHOS.white, attrMode = false, blinkPhase = 0;
 const rgba = c => 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
@@ -492,14 +494,15 @@ const stamp = () => new Date().toISOString().slice(0, 19).replace(/[-:]/g, '').r
 let turbo = false, paused = false, acc = 0, lastT = 0, frames = 0, spdT = 0, spdF = 0, speed = 100;
 let tapeAutoOn = true, tapeInvert = false, tapeTurbo = true;
 function setTurbo(v) { turbo = v; audio.silence(); msg(v ? '⏩ turbo zapnuto (F12)' : 'turbo vypnuto'); }
-// Hlášení ve stavovém řádku pod obrazovkou; po chvíli se vrátí běžný stav.
+// Krátká hláška přes obraz (páska, ROM, chyby): po 8 s zmizí, kliknutím hned.
 let note = '', noteUntil = 0;
-function msg(s) { note = s; noteUntil = performance.now() + 6000; showStatus(); }
-const h4 = n => n.toString(16).toUpperCase().padStart(4, '0');
+function msg(s) { note = s; noteUntil = performance.now() + 8000; showStatus(); }
 function showStatus() {
   if (note && performance.now() > noteUntil) note = '';
-  $('status').textContent = paused ? 'pauza' : note || `běží · PC ${h4(m.cpu.pc)} · ${speed} %`;
+  const el = $('status');
+  if (el.textContent !== note) { el.textContent = note; el.hidden = !note; }
 }
+$('status').addEventListener('click', () => { note = ''; showStatus(); });
 // automatický magnetofon: čtení z pásky pustí kazetu, po 1 s bez čtení ji zastaví;
 // MGSV spustí nahrávání, po 1 s ticha na PC0 se nahrávání ukončí
 const TAPE_IDLE = 50;
@@ -566,7 +569,6 @@ const focusScreen = () => cv.focus({ preventScroll: true });
 function setPaused(p) {
   paused = p; lastT = 0;
   $('pause').textContent = paused ? '▶ BĚH' : '⏸ PAUZA';
-  $('led').classList.toggle('on', !paused);
   audio.silence(); showStatus(); updTapeUI();
 }
 $('reset').onclick = coldStart;
@@ -656,25 +658,21 @@ $('mod-eject').onclick = () => {
 function applyColor(id) {
   if (!PHOS[id]) return;
   phos = PHOS[id];
-  document.querySelectorAll('#display .swatch[data-color]').forEach(s => s.classList.toggle('on', s.dataset.color === id));
+  $('display-color').value = id;
+  $('display-chip').style.background = PHOS_CSS[id];
   try { localStorage.setItem('mato.color', id); } catch {}
   render();
 }
-for (const id of Object.keys(PHOS)) {
-  const b = document.createElement('button');
-  b.type = 'button'; b.className = 'swatch'; b.dataset.color = id;
-  b.innerHTML = `<span class="chips"><i style="background:${PHOS_CSS[id]}"></i><i style="background:#000"></i></span><span class="lbl">${PHOS_LABEL[id]}</span>`;
-  b.onclick = () => applyColor(id);
-  $('display').insertBefore(b, $('btn-scanlines'));
-}
+for (const id of Object.keys(PHOS)) $('display-color').add(new Option(PHOS_LABEL[id], id));
+$('display-color').onchange = () => { applyColor($('display-color').value); focusScreen(); };
 function setScanlines(on) {
   $('crt').classList.toggle('no-scanlines', !on);
-  $('btn-scanlines').classList.toggle('on', on); $('btn-scanlines').setAttribute('aria-pressed', String(on));
+  $('btn-scanlines').setAttribute('aria-pressed', String(on));
   try { localStorage.setItem('mato.scanlines', on ? '1' : '0'); } catch {}
 }
 function setAttr(on) {
   attrMode = on;
-  $('btn-attr').classList.toggle('on', on); $('btn-attr').setAttribute('aria-pressed', String(on));
+  $('btn-attr').setAttribute('aria-pressed', String(on));
   try { localStorage.setItem('mato.attr', on ? '1' : '0'); } catch {}
   render();
 }

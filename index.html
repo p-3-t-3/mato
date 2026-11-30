@@ -85,16 +85,43 @@
   @keyframes sound-hint-pulse { 50% { border-color: var(--accent); box-shadow: none; } }
   @media (prefers-reduced-motion: reduce) { .sound-hint { animation: none; } }
 
-  /* ---- pod obrazovkou: celá obrazovka, vepsání textu, snímek + stav ---- */
-  .under { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
-  .under button {
+  /* ---- pod obrazovkou: kompaktní lišta ovládání obrazu (vpravo, jako přehrávače videa) ----
+     Funkce s více volbami (barva…) = rozbalovací seznam, zap/vyp = tlačítko. */
+  .under { display: flex; align-items: center; justify-content: flex-end; gap: 6px; }
+  .ctl {
+    height: 30px; display: inline-flex; align-items: center; gap: 6px;
     background: #3a4136; color: var(--phos); border: 1px solid var(--edge); border-radius: 7px;
-    padding: 9px 14px; font-family: inherit; font-size: 12px; letter-spacing: 1px; cursor: pointer;
+    padding: 0 12px; font-family: inherit; font-size: 12px; letter-spacing: 1px; cursor: pointer;
   }
-  .under button:hover { background: #47503f; color: var(--brass); }
-  .status { font-size: 12px; opacity: .8; display: flex; align-items: center; gap: 8px; min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-  .led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #3a4136; flex: none; }
-  .led.on { background: #7dff7d; box-shadow: 0 0 8px #7dff7d; }
+  .ctl:hover { background: #47503f; color: var(--brass); }
+  .ctl[aria-pressed="true"] { box-shadow: inset 0 0 0 1px rgba(201,162,75,.5); color: var(--brass); }
+  .ctl:focus-visible, .ctl.pick:focus-within { outline: 1px solid rgba(201,162,75,.6); outline-offset: 1px; }
+  .ctl.pick { padding: 0 6px 0 10px; }
+  .ctl.icon { padding: 0 9px; }
+  .ctl .chip { width: 10px; height: 14px; border-radius: 2px; flex: none; box-shadow: inset 0 0 0 1px rgba(0,0,0,.5); }
+  .ctl .chip.lines { background: repeating-linear-gradient(to bottom, #c8e0c8 0 2px, #000 2px 4px); }
+  .ctl .chip.attr { width: 12px; background: linear-gradient(90deg, #eee 0 33%, #888 33% 66%, #000 66%); }
+  .ctl.pick select {
+    appearance: none; -webkit-appearance: none; background: transparent; border: 0; color: inherit;
+    font: inherit; letter-spacing: inherit; cursor: pointer; outline: none; padding: 0 16px 0 0;
+    background-image: linear-gradient(45deg, transparent 50%, currentColor 50%), linear-gradient(135deg, currentColor 50%, transparent 50%);
+    background-position: right 5px center, right 1px center; background-size: 4px 4px; background-repeat: no-repeat;
+  }
+  .ctl.pick select option { background: var(--panel); color: var(--phos); }
+
+  /* hláška přes obraz — stejný vzhled jako .sound-hint, ale nahoře a bez pulzování */
+  .toast {
+    position: absolute; left: 50%; top: 24px; transform: translateX(-50%); z-index: 3;
+    max-width: calc(100% - 40px); width: max-content; text-align: center;
+    background: rgba(0,0,0,.82); color: var(--phos);
+    border: 1px solid var(--brass); border-radius: 6px; padding: 8px 14px;
+    font-size: 13px; letter-spacing: 1px; cursor: pointer;
+    box-shadow: 0 0 18px rgba(201,162,75,.25);
+    animation: toast-in .2s ease-out;
+  }
+  .toast[hidden] { display: none; }
+  @keyframes toast-in { from { opacity: 0; transform: translate(-50%, -6px); } }
+  @media (prefers-reduced-motion: reduce) { .toast { animation: none; } }
 
   /* ---- ovládací sloupec ---- */
   .rail {
@@ -161,22 +188,6 @@
   .btns button.on { color: var(--brass); box-shadow: inset 0 0 0 1px rgba(201,162,75,.5); }
   #reset:hover { color: var(--danger); box-shadow: inset 0 0 0 1px rgba(217,139,95,.4); }
 
-  /* obraz — barva stínítka, scanlines, atributy */
-  .palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
-  .swatch {
-    display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left;
-    background: var(--bay); border: 1px solid var(--edge); border-radius: 8px; padding: 7px 10px;
-    color: var(--phos); font-family: inherit;
-  }
-  .swatch:hover { background: var(--bay-hi); }
-  .swatch.on { box-shadow: inset 0 0 0 1px rgba(201,162,75,.5); }
-  .swatch .chips { display: flex; gap: 3px; flex: none; }
-  .swatch .chips i { width: 12px; height: 16px; border-radius: 2px; display: block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.5); }
-  .swatch .chips i.lines { background: repeating-linear-gradient(to bottom, #c8e0c8 0 2px, #000 2px 4px); }
-  .swatch .chips i.attr { background: linear-gradient(90deg, #eee 0 33%, #888 33% 66%, #000 66%); }
-  .swatch .lbl { font-size: 11px; letter-spacing: 1px; opacity: .8; }
-  .swatch.on .lbl { color: var(--brass); opacity: 1; }
-
   /* klávesy PC — sbalená tabulka */
   details.keys { font-size: 11px; line-height: 1.45; color: #7c877a; }
   details.keys summary { cursor: pointer; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; opacity: .7; list-style: none; }
@@ -187,7 +198,10 @@
   details.keys td:first-child { color: var(--phos); white-space: nowrap; }
 
   /* ---- klávesnice Maťa (podle originálu) ---- */
+  /* Klávesnice Maťa jen na mobilu (dotyk / úzké na výšku), jako u Ondry;
+     na počítači se píše na klávesnici PC (viz „Klávesy PC“). */
   #kbd {
+    display: none;
     background: linear-gradient(#e2e2dc, #cfcfc8 92%, #aeaea6); border: 1.5px solid #8e8e86; border-radius: 10px;
     padding: 2.2% 3%; user-select: none; container-type: inline-size; width: 100%;
     box-shadow: 0 0 0 2px #000, 0 12px 30px rgba(0,0,0,.55);
@@ -237,6 +251,10 @@
     .rail { width: 100%; }
     .crt { border-width: 8px; border-radius: 12px; padding: 6px; }
   }
+  @media (pointer: coarse) and (orientation: portrait),
+         (max-width: 720px) and (orientation: portrait) {
+    #kbd { display: block; }
+  }
 </style>
 </head>
 <body>
@@ -263,15 +281,21 @@
           <canvas id="scanlines" width="1" height="512" aria-hidden="true"></canvas>
         </div>
         <button id="sound-hint" class="sound-hint" type="button" hidden>🔇 Zvuk je vypnutý · zapnete ho kliknutím</button>
+        <!-- krátké hlášky (páska, ROM, chyby): nahoře přes obraz, po chvíli zmizí; klik = zavřít -->
+        <div id="status" class="toast" role="status" aria-live="polite" title="Kliknutím zavřít" hidden></div>
       </div>
     </div>
 
-    <!-- POD OBRAZOVKOU -->
-    <div class="under">
-      <button id="fullscreen" type="button" title="Přepnout na celou obrazovku (nebo dvojklik na obraz)">⛶ Celá obrazovka</button>
-      <button id="paste" type="button" title="Vepsat text nebo listing do Maťa po znacích">⌨ Vepsat text…</button>
-      <button id="shot" type="button" title="Uložit obrazovku jako PNG">📷 Snímek</button>
-      <span class="status"><span class="led" id="led"></span><span id="status">start…</span></span>
+    <!-- POD OBRAZOVKOU: ovládání obrazu (vpravo, jako u přehrávačů videa) -->
+    <div class="under" role="toolbar" aria-label="Obraz">
+      <label class="ctl pick" title="Barva stínítka">
+        <i class="chip" id="display-chip" aria-hidden="true"></i>
+        <select id="display-color" aria-label="Barva stínítka"></select>
+      </label>
+      <button type="button" class="ctl" id="btn-scanlines" aria-pressed="true" title="Řádkování obrazu (scanlines)"><i class="chip lines" aria-hidden="true"></i>Scanlines</button>
+      <button type="button" class="ctl" id="btn-attr" aria-pressed="false" title="Atributy jako u PMD 85: bit 6 = poloviční jas, bit 7 = blikání"><i class="chip attr" aria-hidden="true"></i>Atributy</button>
+      <button type="button" class="ctl icon" id="shot" title="Snímek — uložit obrazovku jako PNG" aria-label="Snímek obrazovky">📷</button>
+      <button type="button" class="ctl" id="fullscreen" title="Přepnout na celou obrazovku (nebo dvojklik na obraz)">⛶ Celá obrazovka</button>
     </div>
 
     <!-- KLÁVESNICE MAŤA (vytvoří ji skript) -->
@@ -379,21 +403,12 @@
 
       <div class="grp">
         <div class="btns">
-          <button id="reset" type="button" title="RESET — vypnout a zapnout, paměť se smaže (F11). Teplý reset bez smazání: CNT+RST na klávesnici">⟲ RESET</button>
+          <button id="reset" type="button" title="RESET — vypnout a zapnout, paměť se smaže (F11). Teplý reset bez smazání: Ctrl+F11 (CNT+RST)">⟲ RESET</button>
           <button id="pause" type="button">⏸ PAUZA</button>
           <button id="sound" type="button" class="on" aria-pressed="true" title="Zapnout / vypnout zvuk">🔊 ZVUK</button>
         </div>
-      </div>
-
-      <div class="grp">
-        <span class="label">Obraz</span>
-        <div class="palette" id="display">
-          <button type="button" class="swatch on" id="btn-scanlines" aria-pressed="true">
-            <span class="chips"><i class="lines"></i></span><span class="lbl">Scanlines</span>
-          </button>
-          <button type="button" class="swatch" id="btn-attr" aria-pressed="false" title="Atributy jako u PMD 85: bit 6 = poloviční jas, bit 7 = blikání">
-            <span class="chips"><i class="attr"></i></span><span class="lbl">Atributy PMD</span>
-          </button>
+        <div class="btns">
+          <button id="paste" type="button" title="Vepsat text nebo listing do Maťa po znacích">⌨ VEPSAT TEXT…</button>
         </div>
       </div>
 
@@ -411,7 +426,7 @@
           <tr><td>F1–F10</td><td>CNT+1 … CNT+0</td></tr>
           <tr><td>Esc</td><td>STOP (přeruší čtení z pásky)</td></tr>
           <tr><td>F11 / F12</td><td>RESET (studený start) / turbo</td></tr>
-          <tr><td>CNT+RST</td><td>teplý reset (paměť zůstane) — na klávesnici Maťa</td></tr>
+          <tr><td>Ctrl+F11</td><td>CNT+RST — teplý reset (paměť zůstane)</td></tr>
         </table>
       </details>
     </div>
@@ -442,6 +457,6 @@
     }
   }
   </script>
-  <script type="module" src="./web.js?v=1"></script>
+  <script type="module" src="./web.js?v=3"></script>
 </body>
 </html>
