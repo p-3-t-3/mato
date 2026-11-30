@@ -1,0 +1,447 @@
+<!DOCTYPE html>
+<html lang="cs">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MAŤO – webulátor | P3T3.org</title>
+<meta name="description" content="Webový emulátor slovenského počítače Maťo (Štátny majetok Závadka, 1989): MHB8080A, 48 kB RAM, BASIC-G, magnetofon (WAV), hry.">
+<style>
+  /* Vzhled sjednocený s webulátory PMD 85, IQ 151 a Ondra SPO 186. */
+  :root {
+    --phos:   #c8e0c8;   /* fosforová zeleň textu            */
+    --bezel:  #20241f;   /* rámeček CRT                       */
+    --panel:  #262b23;   /* skříň ovládacího sloupce          */
+    --bay:    #242a22;   /* lůžko malých ovladačů             */
+    --bay-hi: #333c30;   /* lůžko při najetí                  */
+    --slot:   #0e100c;   /* médijní šachta — skoro černá      */
+    --act:    #191d16;   /* akční tlačítko v šachtě           */
+    --act-hi: #232a1f;   /* akční tlačítko při najetí         */
+    --edge:   #000;      /* ryté hrany                        */
+    --accent: #8fb08f;   /* zelený akcent                     */
+    --brass:  #c9a24b;   /* mosazný akcent (aktivní / hover)  */
+    --danger: #d98b5f;   /* teplý akcent pro RESET / eject    */
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; min-height: 100vh; display: flex; flex-direction: column;
+    align-items: center; justify-content: center; gap: 14px;
+    background: radial-gradient(circle at 50% 25%, #1a1e18, #0c0e0b 72%);
+    background-color: #0c0e0b;
+    color: var(--phos); font-family: "Courier New", monospace; padding: 24px;
+  }
+  h1#title {
+    font-size: 14px; letter-spacing: 3px; font-weight: normal; opacity: .7;
+    margin: 0 0 2px; text-transform: uppercase; text-align: center;
+  }
+
+  /* ---- mřížka: vlevo obrazovka + klávesnice, vpravo sloupec, dole oddělovač ---- */
+  .app {
+    display: grid; gap: 14px 18px;
+    grid-template-columns: min-content min-content;
+    grid-template-rows: min-content min-content min-content 1fr min-content;
+    align-items: start;
+  }
+  .stage { grid-column: 1; grid-row: 1; }
+  .rail  { grid-column: 2; grid-row: 1 / span 4; }
+  .under { grid-column: 1; grid-row: 2; }
+  #kbd   { grid-column: 1; grid-row: 3; }
+  .foot  { grid-column: 1 / span 2; grid-row: 5; }
+
+  /* ---- CRT ---- */
+  .crt {
+    background: #000; border: 14px solid var(--bezel); border-radius: 18px;
+    box-shadow: 0 0 0 2px #000, 0 18px 50px rgba(0,0,0,.7), inset 0 0 60px rgba(0,0,0,.9);
+    padding: 10px; position: relative;
+  }
+  /* Velikost .tube nastavuje fitCrt(): jeden obrazový řádek Maťa = celý počet
+     FYZICKÝCH pixelů, body jsou čtvercové (288 × 256). */
+  .tube { position: relative; width: 576px; height: 512px; margin: 0 auto; }
+  #screen, #scanlines {
+    position: absolute; inset: 0; display: block;
+    width: 100%; height: 100%; image-rendering: pixelated;
+  }
+  #screen { background: #000; outline: none; }
+  #scanlines { z-index: 1; pointer-events: none; }
+  .crt.no-scanlines #scanlines { display: none; }
+  .stage:fullscreen {
+    background: #000; display: flex; align-items: center; justify-content: center;
+    width: 100vw; height: 100vh;
+  }
+  .stage:fullscreen .crt { border-width: 0; border-radius: 0; box-shadow: none; padding: 0; background: #000; }
+  .stage.drag .crt { outline: 2px dashed var(--brass); outline-offset: 6px; }
+
+  /* Hláška „zvuk čeká na kliknutí“ — prohlížeč pustí zvuk až po interakci */
+  .sound-hint {
+    position: absolute; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 3;
+    max-width: calc(100% - 40px);
+    background: rgba(0,0,0,.82); color: var(--phos);
+    border: 1px solid var(--brass); border-radius: 6px; padding: 8px 14px;
+    font: inherit; font-size: 13px; letter-spacing: 2px; text-transform: uppercase;
+    cursor: pointer; box-shadow: 0 0 18px rgba(201,162,75,.25);
+    animation: sound-hint-pulse 2.4s ease-in-out infinite;
+  }
+  .sound-hint[hidden] { display: none; }
+  .sound-hint:hover, .sound-hint:focus-visible { background: #000; border-color: var(--phos); outline: none; }
+  @keyframes sound-hint-pulse { 50% { border-color: var(--accent); box-shadow: none; } }
+  @media (prefers-reduced-motion: reduce) { .sound-hint { animation: none; } }
+
+  /* ---- pod obrazovkou: celá obrazovka, vepsání textu, snímek + stav ---- */
+  .under { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .under button {
+    background: #3a4136; color: var(--phos); border: 1px solid var(--edge); border-radius: 7px;
+    padding: 9px 14px; font-family: inherit; font-size: 12px; letter-spacing: 1px; cursor: pointer;
+  }
+  .under button:hover { background: #47503f; color: var(--brass); }
+  .status { font-size: 12px; opacity: .8; display: flex; align-items: center; gap: 8px; min-height: 16px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .led { display: inline-block; width: 9px; height: 9px; border-radius: 50%; background: #3a4136; flex: none; }
+  .led.on { background: #7dff7d; box-shadow: 0 0 8px #7dff7d; }
+
+  /* ---- ovládací sloupec ---- */
+  .rail {
+    display: flex; flex-direction: column; gap: 10px;
+    background: var(--panel); padding: 14px; border-radius: 12px; border: 1px solid var(--edge);
+    width: 320px; box-shadow: inset 0 1px 0 rgba(255,255,255,.03);
+  }
+  .rail .grp { display: flex; flex-direction: column; gap: 8px; }
+  .rail hr { width: 100%; height: 1px; border: 0; background: var(--edge); opacity: .6; margin: 2px 0; }
+  .label { font-size: 10px; letter-spacing: 2px; opacity: .55; text-transform: uppercase; }
+
+  /* médijní šachta (ROM / modul / kazeta) */
+  .slot {
+    display: flex; align-items: center; gap: 14px;
+    background: var(--slot); border: 1px solid var(--edge); border-radius: 10px; padding: 10px 14px;
+    box-shadow: inset 0 1px 0 rgba(255,255,255,.03), inset 0 0 24px rgba(0,0,0,.55);
+  }
+  .slot > svg.media { width: 50px; height: auto; flex: none; }
+  .slot .body { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
+  .slot .top { display: flex; align-items: center; gap: 12px; }
+  .slot .kind { font-size: 11px; letter-spacing: 2px; text-transform: uppercase; color: #7c877a; flex: none; }
+  .slot .acts { display: flex; gap: 6px; }
+  .slot .name { font-size: 12px; color: #5f6a5d; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .slot .name.set { color: var(--brass); }
+  .slot .name.dirty::after { content: " •"; color: var(--danger); }
+  .slot .sub { font-size: 10px; color: #7c877a; letter-spacing: .5px; line-height: 1.4; }
+  .slot input[type=file] { display: none; }
+  .slot .act {
+    width: 30px; height: 28px; display: grid; place-items: center; padding: 0;
+    background: var(--act); color: var(--phos); border: 1px solid var(--edge); border-radius: 6px; cursor: pointer;
+  }
+  .slot .act:hover { background: var(--act-hi); color: var(--brass); }
+  .slot .act .ic { width: 16px; height: 16px; display: block; pointer-events: none; }
+  .slot .act.eject:hover { color: var(--danger); }
+  .slot .act.txt { width: auto; padding: 0 7px; font-family: inherit; font-size: 10px; letter-spacing: 1px; }
+  .slot .act:disabled { opacity: .3; cursor: not-allowed; }
+  .slot .act:disabled:hover { background: var(--act); color: inherit; }
+  .rom-select {
+    width: 100%; min-width: 0; background: var(--act); color: var(--brass);
+    border: 1px solid var(--edge); border-radius: 6px; padding: 4px 6px;
+    font-family: inherit; font-size: 12px; cursor: pointer;
+  }
+  .rom-select:hover { background: var(--act-hi); }
+  .rom-select:focus { outline: 1px solid rgba(201,162,75,.5); }
+
+  /* magnetofon */
+  .reel { transform-box: fill-box; transform-origin: center; }
+  .slot.running .reel { animation: reel 1.6s linear infinite; }
+  .slot.turbo.running .reel { animation-duration: .2s; }
+  @keyframes reel { to { transform: rotate(360deg); } }
+  @media (prefers-reduced-motion: reduce) { .slot.running .reel { animation: none; } }
+  .transport button { padding: 8px 2px; font-size: 13px; }
+  .transport button.on { color: var(--brass); box-shadow: inset 0 0 0 1px rgba(201,162,75,.5); }
+  #tape-rec.on { color: #ff6a4a; box-shadow: inset 0 0 0 1px rgba(255,106,74,.55); }
+  .transport.opts button { font-size: 11px; }
+
+  /* obecná tlačítka */
+  .btns { display: flex; gap: 8px; }
+  .btns button {
+    flex: 1; background: #3a4136; color: var(--phos); border: 1px solid var(--edge); border-radius: 7px;
+    padding: 9px 6px; font-family: inherit; font-size: 12px; letter-spacing: 1px; cursor: pointer;
+  }
+  .btns button:hover { background: #47503f; }
+  .btns button.on { color: var(--brass); box-shadow: inset 0 0 0 1px rgba(201,162,75,.5); }
+  #reset:hover { color: var(--danger); box-shadow: inset 0 0 0 1px rgba(217,139,95,.4); }
+
+  /* obraz — barva stínítka, scanlines, atributy */
+  .palette { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+  .swatch {
+    display: flex; align-items: center; gap: 10px; cursor: pointer; text-align: left;
+    background: var(--bay); border: 1px solid var(--edge); border-radius: 8px; padding: 7px 10px;
+    color: var(--phos); font-family: inherit;
+  }
+  .swatch:hover { background: var(--bay-hi); }
+  .swatch.on { box-shadow: inset 0 0 0 1px rgba(201,162,75,.5); }
+  .swatch .chips { display: flex; gap: 3px; flex: none; }
+  .swatch .chips i { width: 12px; height: 16px; border-radius: 2px; display: block; box-shadow: inset 0 0 0 1px rgba(0,0,0,.5); }
+  .swatch .chips i.lines { background: repeating-linear-gradient(to bottom, #c8e0c8 0 2px, #000 2px 4px); }
+  .swatch .chips i.attr { background: linear-gradient(90deg, #eee 0 33%, #888 33% 66%, #000 66%); }
+  .swatch .lbl { font-size: 11px; letter-spacing: 1px; opacity: .8; }
+  .swatch.on .lbl { color: var(--brass); opacity: 1; }
+
+  /* klávesy PC — sbalená tabulka */
+  details.keys { font-size: 11px; line-height: 1.45; color: #7c877a; }
+  details.keys summary { cursor: pointer; font-size: 10px; letter-spacing: 2px; text-transform: uppercase; opacity: .7; list-style: none; }
+  details.keys summary::before { content: "▸ "; }
+  details.keys[open] summary::before { content: "▾ "; }
+  details.keys table { border-collapse: collapse; width: 100%; margin-top: 6px; }
+  details.keys td { padding: 1px 4px; vertical-align: top; }
+  details.keys td:first-child { color: var(--phos); white-space: nowrap; }
+
+  /* ---- klávesnice Maťa (podle originálu) ---- */
+  #kbd {
+    background: linear-gradient(#e2e2dc, #cfcfc8 92%, #aeaea6); border: 1.5px solid #8e8e86; border-radius: 10px;
+    padding: 2.2% 3%; user-select: none; container-type: inline-size; width: 100%;
+    box-shadow: 0 0 0 2px #000, 0 12px 30px rgba(0,0,0,.55);
+  }
+  .kplane { position: relative; width: 100%; aspect-ratio: 214/75; }
+  .key {
+    position: absolute; box-sizing: border-box; border-radius: 9%/10%; border: 1px solid #140a0b; cursor: pointer; color: #f4f5f6;
+    background: linear-gradient(#737578, #57595c 82%, #38393b); box-shadow: 0 0 0 .45cqw #2a1517;
+    font-family: Arial, Helvetica, sans-serif; font-weight: bold; display: flex; align-items: center; justify-content: center;
+  }
+  .key::before { content: ""; position: absolute; inset: 6% 8% 18% 8%; border-radius: 8%; background: #fff; opacity: .12; pointer-events: none; }
+  .key.red  { background: linear-gradient(#e8423f, #c8222a 82%, #8c1218); }
+  .key.blue { background: linear-gradient(#7ab8e6, #559ad2 82%, #3a72a4); }
+  .key .m { font-size: 2.6cqw; position: relative; top: -6%; }
+  .key .m.t { font-size: 1.45cqw; letter-spacing: .05em; }
+  .key .sh { position: absolute; top: 4%; left: 9%; font-size: 1.5cqw; color: #ffc98a; font-weight: normal; }
+  .key.down { filter: brightness(.7); transform: translateY(1px); }
+  .key.latched { outline: 2px solid var(--brass); outline-offset: 1px; }
+
+  /* dialog Vepsat text */
+  dialog {
+    background: var(--panel); color: var(--phos); border: 1px solid var(--brass); border-radius: 12px;
+    width: min(700px, 92vw); font-family: inherit; font-size: 13px;
+  }
+  dialog::backdrop { background: rgba(0,0,0,.6); }
+  dialog textarea {
+    width: 100%; height: 300px; background: var(--slot); color: var(--brass); border: 1px solid var(--edge); border-radius: 6px;
+    font-family: inherit; font-size: 14px; padding: 8px;
+  }
+  dialog .row { display: flex; align-items: center; gap: 8px; margin-top: 10px; }
+  dialog .row label { margin-left: auto; font-size: 12px; opacity: .8; }
+
+  /* ---- dolní oddělovač ---- */
+  .foot {
+    display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    border-top: 1px solid var(--edge); padding-top: 12px; font-size: 11px; letter-spacing: 1px;
+  }
+  .foot a { color: var(--accent); text-decoration: none; opacity: .8; }
+  .foot a:hover { opacity: 1; color: var(--brass); }
+  .foot .home::before { content: "‹ "; }
+  .foot .docs::after  { content: " ›"; }
+
+  @media (max-width: 1000px) {
+    body { padding: 8px; }
+    .app { grid-template-columns: minmax(0, 1fr); width: min(100%, 640px); }
+    .stage, .under, #kbd, .rail, .foot { grid-column: 1; grid-row: auto; }
+    .rail { width: 100%; }
+    .crt { border-width: 8px; border-radius: 12px; padding: 6px; }
+  }
+</style>
+</head>
+<body>
+  <!-- akční ikony (kreslené, nezávislé na fontu) -->
+  <svg width="0" height="0" style="position:absolute" aria-hidden="true">
+    <symbol id="ic-load" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 3v10"/><path d="M8 9l4 4 4-4"/><path d="M5 15v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/>
+    </symbol>
+    <symbol id="ic-save" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 15V5"/><path d="M8 9l4-4 4 4"/><path d="M5 15v2a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-2"/>
+    </symbol>
+    <symbol id="ic-eject" viewBox="0 0 24 24" fill="currentColor">
+      <path d="M12 4l7.5 10h-15z"/><rect x="4.5" y="16.5" width="15" height="2.6" rx="1.2"/>
+    </symbol>
+  </svg>
+  <h1 id="title">ŠM Závadka · Maťo</h1>
+
+  <div class="app">
+    <!-- OBRAZOVKA -->
+    <div class="stage" id="stage">
+      <div class="crt" id="crt">
+        <div class="tube" id="tube">
+          <canvas id="screen" width="288" height="256" tabindex="0" aria-label="Obrazovka Maťa; klávesnice směřuje sem"></canvas>
+          <canvas id="scanlines" width="1" height="512" aria-hidden="true"></canvas>
+        </div>
+        <button id="sound-hint" class="sound-hint" type="button" hidden>🔇 Zvuk je vypnutý · zapnete ho kliknutím</button>
+      </div>
+    </div>
+
+    <!-- POD OBRAZOVKOU -->
+    <div class="under">
+      <button id="fullscreen" type="button" title="Přepnout na celou obrazovku (nebo dvojklik na obraz)">⛶ Celá obrazovka</button>
+      <button id="paste" type="button" title="Vepsat text nebo listing do Maťa po znacích">⌨ Vepsat text…</button>
+      <button id="shot" type="button" title="Uložit obrazovku jako PNG">📷 Snímek</button>
+      <span class="status"><span class="led" id="led"></span><span id="status">start…</span></span>
+    </div>
+
+    <!-- KLÁVESNICE MAŤA (vytvoří ji skript) -->
+    <div id="kbd"></div>
+
+    <!-- OVLÁDACÍ SLOUPEC -->
+    <div class="rail">
+      <!-- ROM = monitor + BASIC-G / hry -->
+      <div class="slot" id="rom-slot" title="ROM 16 kB (monitor 8000–8FFF, BASIC-G, DEMO / hry)">
+        <svg class="media" viewBox="0 0 90 72" aria-hidden="true">
+          <g fill="#8a8f86">
+            <rect x="14" y="8"  width="6" height="6"/><rect x="14" y="20" width="6" height="6"/>
+            <rect x="14" y="32" width="6" height="6"/><rect x="14" y="44" width="6" height="6"/>
+            <rect x="14" y="56" width="6" height="6"/>
+            <rect x="70" y="8"  width="6" height="6"/><rect x="70" y="20" width="6" height="6"/>
+            <rect x="70" y="32" width="6" height="6"/><rect x="70" y="44" width="6" height="6"/>
+            <rect x="70" y="56" width="6" height="6"/>
+          </g>
+          <rect x="20" y="4" width="50" height="64" rx="3" fill="#151713" stroke="#000"/>
+          <path d="M39 4 a6 6 0 0 0 12 0" fill="#000"/>
+          <rect x="30" y="22" width="30" height="20" rx="3" fill="#b9c6c9" stroke="#7d8a8c"/>
+          <circle cx="45" cy="32" r="6" fill="#9fb0b3"/>
+          <text x="45" y="58" text-anchor="middle" font-family="monospace" font-size="9" fill="#c9a24b">16K</text>
+        </svg>
+        <div class="body">
+          <div class="top">
+            <span class="kind">ROM</span>
+            <span class="acts">
+              <button class="act txt" id="stopboot" type="button" title="Start s drženou klávesou STOP — ROM s hrami pak skončí v monitoru">STOP</button>
+              <button class="act load" id="rom-load" type="button" title="Vložit vlastní ROM 16 kB"><svg class="ic"><use href="#ic-load"/></svg></button>
+            </span>
+          </div>
+          <select id="rom-select" class="rom-select" aria-label="ROM" title="ROM (výměna = studený start)">
+            <option value="basic" selected>Monitor + BASIC-G V2.1 + DEMO</option>
+            <option value="hry">Monitor + hry (SOLID SOFTWARE)</option>
+            <option value="file" id="rom-file-opt" hidden></option>
+          </select>
+        </div>
+        <input type="file" id="fRom" accept=".rom,.bin,application/octet-stream">
+      </div>
+
+      <!-- MODUL = ROM modul spouštěný příkazem JOB -->
+      <div class="slot" id="mod-slot" title="ROM modul — spouští se příkazem JOB">
+        <svg class="media" viewBox="0 0 90 72" aria-hidden="true">
+          <rect x="24" y="6" width="42" height="60" rx="4" fill="#2b2f28" stroke="#000"/>
+          <g stroke="#151713" stroke-width="2">
+            <line x1="30" y1="12" x2="60" y2="12"/><line x1="30" y1="16" x2="60" y2="16"/><line x1="30" y1="20" x2="60" y2="20"/>
+          </g>
+          <rect x="29" y="28" width="32" height="22" rx="2" fill="#c9a24b"/>
+          <rect x="32" y="31" width="26" height="4" fill="#2b2f28" opacity=".6"/>
+          <rect x="32" y="38" width="20" height="3" fill="#2b2f28" opacity=".45"/>
+          <rect x="30" y="60" width="30" height="6" fill="#8a8f86"/>
+        </svg>
+        <div class="body">
+          <div class="top">
+            <span class="kind">Modul</span>
+            <span class="acts">
+              <button class="act load" id="mod-load" type="button" title="Vložit ROM modul (pak JOB)"><svg class="ic"><use href="#ic-load"/></svg></button>
+              <button class="act eject" id="mod-eject" type="button" title="Vyjmout modul" disabled><svg class="ic"><use href="#ic-eject"/></svg></button>
+            </span>
+          </div>
+          <span class="name" id="mod-name">— prázdno —</span>
+        </div>
+        <input type="file" id="fMod" accept=".rom,.bin,application/octet-stream">
+      </div>
+
+      <!-- KAZETA = magnetofon, páska jako WAV -->
+      <div class="slot" id="tape-slot" title="Magnetofon: kazeta jako zvukový soubor WAV">
+        <svg class="media" viewBox="0 0 90 72" aria-hidden="true">
+          <rect x="6" y="12" width="78" height="48" rx="4" fill="#2b2f28" stroke="#000"/>
+          <rect x="14" y="18" width="62" height="14" rx="2" fill="#c9a24b" opacity=".85"/>
+          <text x="45" y="28" text-anchor="middle" font-family="monospace" font-size="7" fill="#262b23">MAŤO</text>
+          <rect x="22" y="35" width="46" height="16" rx="8" fill="#0e100c"/>
+          <g class="reel"><circle cx="32" cy="43" r="6" fill="#8a8f86"/><path d="M32 37v12M26 43h12" stroke="#2b2f28" stroke-width="2"/></g>
+          <g class="reel"><circle cx="58" cy="43" r="6" fill="#8a8f86"/><path d="M58 37v12M52 43h12" stroke="#2b2f28" stroke-width="2"/></g>
+          <path d="M24 60l4-6h34l4 6" fill="#1f231d" stroke="#000"/>
+        </svg>
+        <div class="body">
+          <div class="top">
+            <span class="kind">Kazeta</span>
+            <span class="acts">
+              <button class="act load" id="tape-load" type="button" title="Vložit kazetu (.wav)"><svg class="ic"><use href="#ic-load"/></svg></button>
+              <button class="act" id="tape-save" type="button" title="Uložit nahrávku jako .wav" disabled><svg class="ic"><use href="#ic-save"/></svg></button>
+              <button class="act eject" id="tape-eject" type="button" title="Vysunout kazetu" disabled><svg class="ic"><use href="#ic-eject"/></svg></button>
+            </span>
+          </div>
+          <span class="name" id="tape-name">prázdná kazeta</span>
+          <span class="sub" id="tape-info">0:00 / 0:00 · stojí</span>
+        </div>
+        <input type="file" id="fTape" accept=".wav,audio/*">
+      </div>
+      <div class="btns transport">
+        <button id="tape-rew" type="button" title="Převinout na začátek" aria-label="Převinout na začátek">⏮</button>
+        <button id="tape-play" type="button" title="Přehrávat (pro MGLD)" aria-label="Přehrávat">▶</button>
+        <button id="tape-rec" type="button" title="Nahrávat (pro MGSV / SAVE)" aria-label="Nahrávat">●</button>
+        <button id="tape-stop" type="button" title="Zastavit" aria-label="Zastavit">■</button>
+      </div>
+      <div class="btns transport opts">
+        <button id="tape-auto" type="button" class="on" aria-pressed="true" title="Automatika: MGLD pustí kazetu, MGSV nahrává, po skončení se zastaví">AUTO</button>
+        <button id="tape-inv" type="button" aria-pressed="false" title="Obrátit polaritu signálu z kazety — když se nahrávka čte jako nesmysl">⇅ INV</button>
+        <button id="tape-turbo" type="button" class="on" aria-pressed="true" title="Turbo: když se páska točí, emulace běží tak rychle, jak to počítač zvládne">⏩ TURBO</button>
+      </div>
+
+      <hr>
+
+      <div class="grp">
+        <div class="btns">
+          <button id="reset" type="button" title="RESET — vypnout a zapnout, paměť se smaže (F11). Teplý reset bez smazání: CNT+RST na klávesnici">⟲ RESET</button>
+          <button id="pause" type="button">⏸ PAUZA</button>
+          <button id="sound" type="button" class="on" aria-pressed="true" title="Zapnout / vypnout zvuk">🔊 ZVUK</button>
+        </div>
+      </div>
+
+      <div class="grp">
+        <span class="label">Obraz</span>
+        <div class="palette" id="display">
+          <button type="button" class="swatch on" id="btn-scanlines" aria-pressed="true">
+            <span class="chips"><i class="lines"></i></span><span class="lbl">Scanlines</span>
+          </button>
+          <button type="button" class="swatch" id="btn-attr" aria-pressed="false" title="Atributy jako u PMD 85: bit 6 = poloviční jas, bit 7 = blikání">
+            <span class="chips"><i class="attr"></i></span><span class="lbl">Atributy PMD</span>
+          </button>
+        </div>
+      </div>
+
+      <details class="keys">
+        <summary>Klávesy PC</summary>
+        <table>
+          <tr><td>písmena</td><td>podle polohy jako na Maťovi (QWERTZ); velká, se Shiftem malá</td></tr>
+          <tr><td>Enter</td><td>EOL</td></tr>
+          <tr><td>Ctrl</td><td>CNT (Ctrl+písmeno = CNT+písmeno)</td></tr>
+          <tr><td>číselná řada</td><td>číslice; se Shiftem znaky Maťa (! " # …)</td></tr>
+          <tr><td>šipky</td><td>← → ↑ ↓ jako na Maťovi</td></tr>
+          <tr><td>Backspace</td><td>vlevo + smazat znak</td></tr>
+          <tr><td>Delete / Insert</td><td>DELT (CNT+N) / INST (CNT+M)</td></tr>
+          <tr><td>Home / End</td><td>BGNL (CNT+↑) / ENDL (CNT+→)</td></tr>
+          <tr><td>F1–F10</td><td>CNT+1 … CNT+0</td></tr>
+          <tr><td>Esc</td><td>STOP (přeruší čtení z pásky)</td></tr>
+          <tr><td>F11 / F12</td><td>RESET (studený start) / turbo</td></tr>
+          <tr><td>CNT+RST</td><td>teplý reset (paměť zůstane) — na klávesnici Maťa</td></tr>
+        </table>
+      </details>
+    </div>
+
+    <!-- DOLNÍ ODDĚLOVAČ -->
+    <div class="foot">
+      <a class="home" href="https://p3t3.org">P3T3.org</a>
+      <a class="docs" href="#" id="docslink">Dokumentace</a>
+    </div>
+  </div>
+
+  <dialog id="dPaste">
+    <div>Text se do Maťa vepíše po znacích. Malá písmena se píší se SHIFTem, každý řádek končí EOL.</div>
+    <textarea id="taPaste" spellcheck="false" placeholder="10 PRINT &quot;AHOJ MATO&quot;&#10;20 GOTO 10"></textarea>
+    <div class="row btns">
+      <button id="bPasteGo" type="button">Vepsat</button><button id="bPasteCancel" type="button">Zavřít</button>
+      <label><input type="checkbox" id="cUpper" checked> převést na velká písmena</label>
+    </div>
+  </dialog>
+
+  <!-- Verze skriptů proti zastaralé mezipaměti prohlížeče. Při změně JS zvyš
+       ?v= všude v tomto bloku (import map platí i pro importy mezi moduly). -->
+  <script type="importmap">
+  {
+    "imports": {
+      "./src/mato.js":       "./src/mato.js?v=1",
+      "./src/intel8080.js":  "./src/intel8080.js?v=1"
+    }
+  }
+  </script>
+  <script type="module" src="./web.js?v=1"></script>
+</body>
+</html>
