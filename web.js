@@ -288,14 +288,14 @@ const cv = $('screen'), ctx = cv.getContext('2d', { alpha: false });
 const img = ctx.createImageData(288, 256);
 const px = new Uint32Array(img.data.buffer);
 // Barva stínítka (jako ostatní webulátory): bílá / zelený fosfor / jantar; druhá hodnota = poloviční jas.
-const PHOS = { white: [0xFFFFFF, 0x888888], green: [0x33FF66, 0x1A8A3C], amber: [0xFFB000, 0x8A5A00] };
+const PHOS = { white: 0xFFFFFF, green: 0x33FF66, amber: 0xFFB000 };
 const PHOS_LABEL = { white: 'Bílá', green: 'Zelená', amber: 'Jantar' };
 const PHOS_CSS = { white: '#ffffff', green: '#33ff66', amber: '#ffb000' };
 let phos = PHOS.white;
 const rgba = c => 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
 function render() {
   // Maťo zobrazuje jen bity 0–5; bity 6–7 (atributy PMD 85) hardware ignoruje.
-  const on = rgba(phos[0]), bg = 0xFF000000;
+  const on = rgba(phos), bg = 0xFF000000;
   const ram = m.ram;
   let o = 0;
   for (let y = 0; y < 256; y++) {
