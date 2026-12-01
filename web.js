@@ -291,21 +291,17 @@ const px = new Uint32Array(img.data.buffer);
 const PHOS = { white: [0xFFFFFF, 0x888888], green: [0x33FF66, 0x1A8A3C], amber: [0xFFB000, 0x8A5A00] };
 const PHOS_LABEL = { white: 'Bílá', green: 'Zelená', amber: 'Jantar' };
 const PHOS_CSS = { white: '#ffffff', green: '#33ff66', amber: '#ffb000' };
-let phos = PHOS.white, attrMode = false, blinkPhase = 0;
+let phos = PHOS.white;
 const rgba = c => 0xFF000000 | ((c & 0xFF) << 16) | (c & 0xFF00) | ((c >> 16) & 0xFF);
 function render() {
-  const fg = rgba(phos[0]), half = rgba(phos[1]), bg = 0xFF000000;
+  // Maťo zobrazuje jen bity 0–5; bity 6–7 (atributy PMD 85) hardware ignoruje.
+  const on = rgba(phos[0]), bg = 0xFF000000;
   const ram = m.ram;
   let o = 0;
   for (let y = 0; y < 256; y++) {
     const row = 0xC000 + y * 64;
     for (let x = 0; x < 48; x++) {
       const v = ram[row + x];
-      let on = fg;
-      if (attrMode) {
-        if (v & 0x40) on = half;
-        if ((v & 0x80) && blinkPhase) on = bg;
-      }
       px[o]     = v & 0x01 ? on : bg; px[o + 1] = v & 0x02 ? on : bg;
       px[o + 2] = v & 0x04 ? on : bg; px[o + 3] = v & 0x08 ? on : bg;
       px[o + 4] = v & 0x10 ? on : bg; px[o + 5] = v & 0x20 ? on : bg;
@@ -557,7 +553,6 @@ function loop(t) {
     while (acc >= 20 && n < 5) { emuFrame(); audio.frame(m.audioLog); acc -= 20; n++; spdF++; }
     if (n === 5) acc = 0;
   }
-  blinkPhase = (Math.floor(t / 320) & 1);
   render();
   spdT += dt;
   if (spdT >= 500) { speed = Math.round(spdF * 20 / spdT * 100); spdT = 0; spdF = 0; showStatus(); }
@@ -585,7 +580,6 @@ $('stopboot').onclick = () => { audio.resume(); coldStart(); queue.push({ k: K_S
 $('paste').onclick = () => { $('dPaste').showModal(); $('taPaste').focus(); };
 $('bPasteCancel').onclick = () => $('dPaste').close();
 $('bPasteGo').onclick = () => { typeText($('taPaste').value + ($('taPaste').value.endsWith('\n') ? '' : '\n'), $('cUpper').checked); $('dPaste').close(); };
-$('shot').onclick = () => cv.toBlob(b => download(b, `mato_${stamp()}.png`));
 
 // --- kazeta ---
 const tapeError = err => msg('WAV nejde načíst: ' + err.message);
@@ -654,7 +648,7 @@ $('mod-eject').onclick = () => {
   $('mod-eject').disabled = true;
 };
 
-// --- obraz: barva stínítka, scanlines, atributy (volby se pamatují) ---
+// --- obraz: barva stínítka, scanlines (volby se pamatují) ---
 function applyColor(id) {
   if (!PHOS[id]) return;
   phos = PHOS[id];
@@ -670,18 +664,11 @@ function setScanlines(on) {
   $('btn-scanlines').setAttribute('aria-pressed', String(on));
   try { localStorage.setItem('mato.scanlines', on ? '1' : '0'); } catch {}
 }
-function setAttr(on) {
-  attrMode = on;
-  $('btn-attr').setAttribute('aria-pressed', String(on));
-  try { localStorage.setItem('mato.attr', on ? '1' : '0'); } catch {}
-  render();
-}
 $('btn-scanlines').onclick = () => setScanlines($('crt').classList.contains('no-scanlines'));
-$('btn-attr').onclick = () => setAttr(!attrMode);
 {
-  let c = null, sl = '1', at = '0';
-  try { c = localStorage.getItem('mato.color'); sl = localStorage.getItem('mato.scanlines') ?? '1'; at = localStorage.getItem('mato.attr') ?? '0'; } catch {}
-  applyColor(PHOS[c] ? c : 'white'); setScanlines(sl !== '0'); setAttr(at === '1');
+  let c = null, sl = '1';
+  try { c = localStorage.getItem('mato.color'); sl = localStorage.getItem('mato.scanlines') ?? '1'; } catch {}
+  applyColor(PHOS[c] ? c : 'white'); setScanlines(sl !== '0');
 }
 
 // --- měřítko obrazovky a scanlines ve FYZICKÝCH pixelech (jako IQ 151 / Ondra) ---
