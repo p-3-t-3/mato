@@ -112,3 +112,8 @@ Při změně JS zvyšte `?v=` u změněného souboru v `index.html` (import map)
 použijí starou verzi z mezipaměti.
 
 Vzhled je sjednocený s ostatními webulátory rodiny P3T3.org - IQ 151, Ondra SPO 186 a PMD 85.
+
+## Licence
+
+Kód emulátoru je pod licencí MIT, viz `LICENSE`. Obrazy ROM jsou materiál třetích stran a licence MIT
+se na ně nevztahuje, viz `THIRD_PARTY.md`.
